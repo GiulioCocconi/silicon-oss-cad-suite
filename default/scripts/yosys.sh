@@ -5,17 +5,6 @@ if [ ${ARCH} == 'linux-x64' ]; then
 else
 	touch Configuration.cmake
 fi
-if [ ${ARCH_BASE} == 'darwin' ]; then
-sed -i '/auto allEdgeLists() const { return map | std::views::values | std::views::join;/c\
-    auto allEdgeLists() const {\
-        SmallVector<EdgeList> out;\
-        for (const auto& [_, vec] : map)\
-            for (const auto& e : vec)\
-                out.push_back(e);\
-        return out;\
-    }
-' libs/slang/source/analysis/ConstraintAnalysis.h 
-fi
 
 # Add SILICON plugins as yosys native passes
 mkdir -p passes/silicon
@@ -23,7 +12,6 @@ cp "${BUILD_DIR}"/silicon/tools/yosys/*.cpp passes/silicon/
 cp "${BUILD_DIR}"/silicon/tools/yosys/*.pmg passes/silicon/
 
 cp "${PATCHES_DIR}/SILICON_CMakeLists.txt" passes/silicon/CMakeLists.txt 
-
 
 cmake -C Configuration.cmake -B build . \
 	-DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \
