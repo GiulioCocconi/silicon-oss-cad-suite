@@ -5,3 +5,52 @@
  add_subdirectory(techmap)
  add_subdirectory(tests)
 +add_subdirectory(silicon)
+--- /dev/null
++++ b/passes/silicon/CMakeLists.txt
+@@ -0,0 +1,46 @@
++pmgen_command(silicon_import
++	silicon_import.pmg
++)
++
++yosys_pass(silicon_pmux_bmux
++	silicon_import.cpp
++	${PMGEN_silicon_import_OUTPUT}
++	INCLUDE_DIRS
++		${CMAKE_CURRENT_BINARY_DIR}
++	PROVIDES
++		silicon_eq_decoder
++		silicon_memory_lower
++		silicon_memrd_address
++)
++
++yosys_pass(silicon_bmux_case
++	silicon_bmux_case.cpp
++)
++
++yosys_pass(silicon_gates
++	silicon_structure.cpp
++	PROVIDES
++		silicon_mux
++)
++
++yosys_pass(silicon_legalize
++	silicon_legalize.cpp
++	PROVIDES
++		silicon_compare
++		silicon_logic
++		silicon_shift
++		silicon_validate
++	REQUIRES
++		delete
++		extract_fa
++		memory_dff
++		memory_share
++		opt
++		opt_clean
++		pmuxtree
++		silicon_gates
++		silicon_pmux_bmux
++		simplemap
++		techmap
++		tribuf
++)

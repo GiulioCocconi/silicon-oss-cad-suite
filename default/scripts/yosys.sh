@@ -6,12 +6,11 @@ else
 	touch Configuration.cmake
 fi
 
-# Add SILICON plugins as yosys native passes
-mkdir -p passes/silicon
+# The builder includes this patch in the cache hash. Apply it in the source tree.
+patch --batch --forward -p1 < "${PATCHES_DIR}/yosys-silicon.patch"
+
 cp "${BUILD_DIR}"/silicon/tools/yosys/*.cpp passes/silicon/
 cp "${BUILD_DIR}"/silicon/tools/yosys/*.pmg passes/silicon/
-
-cp "${PATCHES_DIR}/SILICON_CMakeLists.txt" passes/silicon/CMakeLists.txt 
 
 cmake -C Configuration.cmake -B build . \
 	-DCMAKE_INSTALL_PREFIX=${INSTALL_PREFIX} \

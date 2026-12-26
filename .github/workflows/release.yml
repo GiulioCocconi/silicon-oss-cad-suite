@@ -23,28 +23,60 @@ jobs:
   prepare:
     runs-on: ubuntu-latest
     outputs:
-      systems: ${{ steps.matrix.outputs.systems }}
+      matrix: ${{ steps.matrix.outputs.matrix }}
+      targets: ${{ steps.matrix.outputs.targets }}
     steps:
+      - uses: actions/checkout@v7
+
       - id: matrix
         env:
           SYSTEMS: ${{ inputs.systems }}
+          TARGETS: ${{ inputs.targets }}
         run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          python3 - <<'PY'
           import json
           import os
 
+          from builder import loadRules, resolveReleaseTargets, validateTarget
+
+          runners = {
+              "linux-x64": "ubuntu-latest",
+              "linux-arm64": "ubuntu-24.04-arm",
+              "windows-x64": "windows-latest",
+              "darwin-x64": "macos-15-intel",
+              "darwin-arm64": "macos-latest",
+          }
           systems = [system.strip() for system in os.environ["SYSTEMS"].split(",") if system.strip()]
+          targets = [target for target in "".join(os.environ["TARGETS"].split()).split(",") if target]
           if not systems:
               raise SystemExit("At least one system is required")
-          print("systems=" + json.dumps(systems))
+          if not targets:
+              raise SystemExit("At least one target is required")
+
+          loadRules("default")
+          for target in targets:
+              validateTarget(target)
+
+          matrix = []
+          for system in systems:
+              if system not in runners:
+                  raise SystemExit(f"Unknown system: {system}")
+              matrix.append({
+                  "system": system,
+                  "runner": runners[system],
+                  "includes_yosys": "yosys" in resolveReleaseTargets(targets, system),
+              })
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print("matrix=" + json.dumps({"include": matrix}), file=output)
+              print("targets=" + ",".join(targets), file=output)
           PY
 
   build:
+    name: build (${{ matrix.system }})
     needs: prepare
     strategy:
       fail-fast: false
-      matrix:
-        system: ${{ fromJSON(needs.prepare.outputs.systems) }}
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
 
     runs-on: ubuntu-latest
 
@@ -62,8 +94,9 @@ jobs:
       - name: Restore previous release build cache
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACKAGE: ${{ inputs.package }}
         run: |
-          cache="${{ inputs.package }}-cache-${{ matrix.system }}.tgz"
+          cache="${PACKAGE}-cache-${{ matrix.system }}.tgz"
           restored=false
 
           while IFS= read -r tag; do
@@ -86,25 +119,20 @@ jobs:
 
       - name: Build package and cache
         shell: bash
+        env:
+          TARGETS: ${{ needs.prepare.outputs.targets }}
+          PACKAGE: ${{ inputs.package }}
         run: |
           args=()
-          IFS=',' read -ra targets <<< "${{ inputs.targets }}"
+          IFS=',' read -ra targets <<< "$TARGETS"
 
           for target in "${targets[@]}"; do
-            target="${target//[[:space:]]/}"
-            if [ -n "${target}" ]; then
-              args+=(--target "${target}")
-            fi
+            args+=(--target "${target}")
           done
-
-          if [ ${#args[@]} -eq 0 ]; then
-            echo "At least one target is required" >&2
-            exit 1
-          fi
 
           ./builder.py release \
             --arch "${{ matrix.system }}" \
-            --name "${{ inputs.package }}" \
+            --name "$PACKAGE" \
             --rules default \
             "${args[@]}"
 
@@ -115,8 +143,35 @@ jobs:
           path: _artifacts/*
           if-no-files-found: error
 
+  validate:
+    name: Validate (${{ matrix.system }})
+    needs: [prepare, build]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - uses: actions/checkout@v7
+        if: matrix.includes_yosys
+
+      - uses: actions/download-artifact@v4
+        if: matrix.includes_yosys
+        with:
+          name: "release-${{ matrix.system }}"
+          path: _artifacts
+
+      - name: Verify native SILICON passes in packaged Yosys
+        if: matrix.includes_yosys
+        env:
+          PACKAGE: ${{ inputs.package }}
+          SYSTEM: ${{ matrix.system }}
+          EXTENSION: ${{ matrix.system == 'windows-x64' && 'zip' || 'tgz' }}
+        shell: bash
+        run: python scripts/check-silicon-passes.py "_artifacts/${PACKAGE}-${SYSTEM}.${EXTENSION}"
+
   publish:
-    needs: build
+    needs: validate
     runs-on: ubuntu-latest
 
     steps:
