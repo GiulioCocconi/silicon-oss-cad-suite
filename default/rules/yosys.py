@@ -4,7 +4,7 @@ SourceLocation(
 	name = 'yosys',
 	vcs = 'git',
 	location = 'https://github.com/YosysHQ/yosys',
-	revision = 'origin/main',
+	revision = 'tags/v0.70',
 	license_file = 'COPYING',
 	sublicenses = {
 		"abc": "abc/copyright.txt",
