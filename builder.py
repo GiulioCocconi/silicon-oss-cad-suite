@@ -101,7 +101,7 @@ def deployWindows(stage_dir):
 	params += [
 		'-v', '{}:/bundle'.format(os.path.abspath(stage_dir)),
 		'-v', '{}:/src:ro'.format(os.path.abspath('.')),
-		'yosyshq/cross-windows-x64:2.3',
+		'yosyshq/cross-windows-x64:4.0',
 		'bash', '/src/scripts/deploy-windows.sh', '/bundle',
 	]
 
