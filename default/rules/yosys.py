@@ -34,14 +34,6 @@ SourceLocation(
 )
 
 SourceLocation(
-	name = 'graphviz',
-	vcs = 'git',
-	location = 'https://gitlab.com/graphviz/graphviz',
-	revision = 'tags/2.42.2',
-	license_file = 'LICENSE',
-)
-
-SourceLocation(
     name='silicon',
     vcs='git',
     location='https://github.com/GiulioCocconi/SILICON',
@@ -53,7 +45,6 @@ Target(
 	name = 'yosys',
 	sources = [ 'yosys', 'silicon' ],
     patches = [ 'yosys-silicon.patch' ],
-	resources = [ 'xdot', 'graphviz' ],
 	critical = True,
 )
 
@@ -62,28 +53,4 @@ Target(
 	sources = [ 'ghdl-yosys-plugin' ],
 	dependencies = [ 'ghdl', 'yosys' ],
 	arch = [ 'linux-x64', 'darwin-arm64' ],
-)
-
-SourceLocation(
-	name = 'xdot',
-	vcs = 'git',
-	location = 'https://github.com/jrfonseca/xdot.py',
-	revision = '6248c81c21a0fe825089311b17f2c302eea614a2',
-	license_file = 'LICENSE.txt',
-)
-
-Target(
-	name = 'xdot',
-	dependencies = [ 'python3', 'python3-native' ],
-	resources = [ 'python3' ],
-	patches = [ 'python3_package.sh' ],
-	sources = [ 'xdot' ],
-	arch = [ 'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64' ],
-)
-
-Target(
-	name = 'graphviz',
-	patches = [ 'graphviz_fix.diff' ],
-	sources = [ 'graphviz' ],
-	arch = [ 'linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64' ],
 )
