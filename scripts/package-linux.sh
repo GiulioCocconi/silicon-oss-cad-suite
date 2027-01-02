@@ -1,4 +1,4 @@
-cd ${OUTPUT_DIR}${INSTALL_PREFIX}
+cd "${OUTPUT_DIR}${INSTALL_PREFIX}"
 mkdir -p lib
 mkdir -p libexec
 
@@ -14,6 +14,10 @@ elif [ ${ARCH} == 'linux-arm64' ]; then
 fi
 
 cp ${PATCHES_DIR}/${README} ${OUTPUT_DIR}${INSTALL_PREFIX}/README
+if [ ! -f environment ]; then
+    cp "$PATCHES_DIR/environment" environment
+fi
+sed "s|___LINUX_LOADER___|$ldlinuxname|g" "$WORK_DIR/scripts/linux-runtime-environment" > libexec/environment
 sed "s|___BRANDING___|${BRANDING}|g" -i ${OUTPUT_DIR}${INSTALL_PREFIX}/environment
 if [ -f "${OUTPUT_DIR}${INSTALL_PREFIX}/environment.fish" ]; then
     sed "s|___BRANDING___|${BRANDING}|g" -i ${OUTPUT_DIR}${INSTALL_PREFIX}/environment.fish
@@ -28,12 +32,26 @@ preload_tools=(
     "bin/sby-gui"
 )
 
+copy_runtime_dependencies() {
+    local dependencies lib
+    dependencies=$(lddtree -l "$1")
+    while IFS= read -r lib; do
+        if [[ "$lib" == /* && ! "$lib" -ef "lib/${lib##*/}" ]]; then
+            cp -fL "$lib" lib/
+        elif [[ -n "$lib" && "$lib" != /* && ! -f "lib/$lib" ]]; then
+            echo "$1: unresolved runtime dependency $lib" >&2
+            return 1
+        fi
+    done <<< "$(tail -n +2 <<< "$dependencies")"
+}
+
 for bindir in bin py2bin py3bin super_prove/bin share/verilator/bin lib/ivl; do
-    for binfile in $(file $bindir/* | grep ELF | grep dynamically | grep interpreter | cut -f1 -d:); do
+    for binfile in "$bindir"/*; do
+        if [[ ! -f "$binfile" || -L "$binfile" || $(file -b "$binfile") != ELF*,*interpreter* ]]; then
+            continue
+        fi
         rel_path=$(realpath --relative-to=$bindir .)
-        for lib in $(lddtree -l $binfile | tail -n +2 | grep ^/ ); do
-            cp -fL "$lib" lib/ 2>/dev/null || true
-        done
+        copy_runtime_dependencies "$binfile"
         mv $binfile libexec
         is_using_fonts=false
         cat > $binfile << EOT
@@ -42,6 +60,7 @@ release_bindir="\$(dirname "\${BASH_SOURCE[0]}")"
 release_bindir_abs="\$(readlink -f "\$release_bindir")"
 release_topdir_abs="\$(readlink -f "\$release_bindir/$rel_path")"
 export PATH="\$release_bindir_abs:\$PATH"
+source "\$release_topdir_abs/libexec/environment" || exit
 EOT
 
         if [ $bindir == 'py3bin' ]; then
@@ -150,7 +169,7 @@ export XDG_CURRENT_DESKTOP="KDE"
 export LC_ALL="C"
 export GDK_PIXBUF_MODULE_FILE="\$XDG_CACHE_HOME/loaders.cache"
 mkdir -p \$XDG_CONFIG_HOME \$XDG_CACHE_HOME \$XDG_DATA_HOME
-"\$release_topdir_abs"/lib/$ldlinuxname --inhibit-cache --inhibit-rpath "" --library-path "\$release_topdir_abs"/lib "\$release_topdir_abs"/libexec/gdk-pixbuf-query-loaders --update-cache
+"\${suite_loader[@]}" "\$release_topdir_abs"/libexec/gdk-pixbuf-query-loaders --update-cache
 EOT
         fi
 
@@ -171,10 +190,10 @@ for path in "${preload_tools[@]}"; do
     fi
 done
 
-if [ ${PRELOAD} == 'True' ]; then
+if [ "${PRELOAD:-False}" == 'True' ]; then
     if $found; then
         cat >> $binfile << EOT
-exec "\$release_topdir_abs"/lib/$ldlinuxname --inhibit-cache --inhibit-rpath "" --library-path "\$release_topdir_abs"/lib --preload "\$release_topdir_abs"/lib/preload.o "\$release_topdir_abs"/libexec/$(basename $binfile) "\$@"
+exec "\${suite_loader[@]}" --preload "\$release_topdir_abs"/lib/preload.o "\$release_topdir_abs"/libexec/$(basename $binfile) "\$@"
 EOT
         chmod +x $binfile
         continue
@@ -183,7 +202,7 @@ EOT
     fi
 fi
         cat >> $binfile << EOT
-exec "\$release_topdir_abs"/lib/$ldlinuxname --inhibit-cache --inhibit-rpath "" --library-path "\$release_topdir_abs"/lib "\$release_topdir_abs"/libexec/$(basename $binfile) "\$@"
+exec "\${suite_loader[@]}" "\$release_topdir_abs"/libexec/$(basename $binfile) "\$@"
 EOT
         chmod +x $binfile
     done
@@ -197,7 +216,7 @@ fi
 
 for script in bin/* py3bin/*; do
     rel_path=$(realpath --relative-to=bin .)
-    if $(head -1 "${script}" | grep -q python); then
+    if [[ -x bin/tabbypy3 && -f "$script" ]] && head -1 "$script" | grep -q '^#!.*python'; then
         mv "${script}" libexec
         cat > "${script}" <<EOT
 #!/usr/bin/env bash
@@ -233,7 +252,8 @@ export TCL_LIBRARY="\$release_topdir_abs/lib/tcl8.6"
 export TK_LIBRARY="\$release_topdir_abs/lib/tk8.6"
 export GDK_PIXBUF_MODULE_FILE="\$XDG_CACHE_HOME/loaders.cache"
 mkdir -p \$XDG_CONFIG_HOME \$XDG_CACHE_HOME \$XDG_DATA_HOME
-"\$release_topdir_abs"/lib/$ldlinuxname --inhibit-cache --inhibit-rpath "" --library-path "\$release_topdir_abs"/lib "\$release_topdir_abs"/libexec/gdk-pixbuf-query-loaders --update-cache
+source "\$release_topdir_abs/libexec/environment" || exit
+"\${suite_loader[@]}" "\$release_topdir_abs"/libexec/gdk-pixbuf-query-loaders --update-cache
 export LC_ALL="C"
 export GI_TYPELIB_PATH="\$release_topdir_abs/lib/girepository-1.0"
 EOT
@@ -254,14 +274,14 @@ done
 
 
 for lib in /lib/$arch_prefix/libnss_dns.so.2 /lib/$arch_prefix/libnss_files.so.2 /lib/$arch_prefix/libnss_compat.so.2 /lib/$arch_prefix/libresolv.so.2 /lib/$arch_prefix/libnss_hesiod.so.2; do
-    cp "${lib}" lib/
+    if [ -f "$lib" ]; then
+        cp -L "$lib" lib/
+    fi
 done
 
 for libdir in lib; do
-    for libfile in $(find $libdir -type f | xargs file | grep ELF | grep dynamically | cut -f1 -d:); do
-        for lib in $(lddtree -l $libfile | tail -n +2 | grep ^/ ); do
-            cp -fL "${lib}" lib/ 2>/dev/null || true
-        done
+    for libfile in $(find $libdir -type f | xargs -r file | grep ELF | grep dynamically | cut -f1 -d:); do
+        copy_runtime_dependencies "$libfile"
     done
 done
 

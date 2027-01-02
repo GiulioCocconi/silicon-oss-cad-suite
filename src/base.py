@@ -339,6 +339,9 @@ async def run_process(command, cwd, env):
 def run_live(command, cwd=None, env=None):
 	return asyncio.run(run_process(command, cwd, env))
 
+def buildImage(arch):
+	return 'yosyshq/cross-' + arch + ':4.0'
+
 def calculateHash(target, arch, build_order):
 	data = []
 	srcs = set()
@@ -370,6 +373,8 @@ def calculateHash(target, arch, build_order):
 		data.append(hashlib.sha256(open(os.path.join(target.group, SCRIPTS_ROOT, target.name + ".sh"), 'r').read().encode()).hexdigest())
 	else:
 		data.append(hashlib.sha256(open(os.path.join(SCRIPTS_ROOT, "package-" + arch.split('-')[0] + ".sh"), 'r').read().encode()).hexdigest())
+		if arch.startswith('linux-'):
+			data.append(hashlib.sha256(open(os.path.join(SCRIPTS_ROOT, "linux-runtime-environment"), 'rb').read()).hexdigest())
 	return hashlib.sha256('\n'.join(data).encode()).hexdigest()
 
 def executeBuild(target, arch, prefix, build_dir, output_dir, nproc, pack_sources):
@@ -432,7 +437,7 @@ def executeBuild(target, arch, prefix, build_dir, output_dir, nproc, pack_source
 		else:
 			params += ['-e', '{}={}'.format(i, j)]
 	params += [
-		'yosyshq/cross-'+ arch + ':4.0',
+		buildImage(arch),
 		'bash', scriptfile.name
 	]
 	return run_live(params, cwd=build_dir)

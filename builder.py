@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 
-import click, signal, os, sys, shutil
+import click, signal, os, sys, shutil, platform
 from src.base import (
 	OUTPUTS_ROOT,
 	buildCode,
+	buildImage,
 	cleanBuild,
 	createBuildOrder,
 	create_tar,
@@ -109,6 +110,28 @@ def deployWindows(stage_dir):
 		raise click.ClickException("Failed to deploy Windows runtime dependencies.")
 
 
+def deployLinux(stage_dir, arch):
+	params = ['docker', 'run', '--rm', '--user', '{}:{}'.format(os.getuid(), os.getgid())]
+	if platform.system() == 'Darwin' and platform.processor() == 'arm':
+		params += ['--platform', 'linux/amd64']
+	params += [
+		'-v', '{}:/bundle'.format(os.path.abspath(stage_dir)),
+		'-v', '{}:/src:ro'.format(os.path.abspath('.')),
+		'-e', 'ARCH=' + arch,
+		'-e', 'OUTPUT_DIR=/bundle',
+		'-e', 'INSTALL_PREFIX=',
+		'-e', 'PATCHES_DIR=/src/default/patches',
+		'-e', 'WORK_DIR=/src',
+		'-e', 'BRANDING=SILICON OSS CAD Suite',
+		'-e', 'README=README',
+		'-e', 'LC_ALL=C.UTF-8',
+		buildImage(arch),
+		'bash', '-e', '/src/scripts/package-linux.sh',
+	]
+	if run_live(params) != 0:
+		raise click.ClickException("Failed to deploy Linux runtime dependencies for {}.".format(arch))
+
+
 def packageRelease(target_names, arch, package_name):
 	stage_dir = os.path.join(PACKAGES_ROOT, arch, package_name)
 	if os.path.exists(stage_dir):
@@ -130,6 +153,8 @@ def packageRelease(target_names, arch, package_name):
 
 	if arch == 'windows-x64':
 		deployWindows(stage_dir)
+	elif arch.startswith('linux-'):
+		deployLinux(stage_dir, arch)
 
 	os.makedirs(ARTIFACTS_ROOT, exist_ok=True)
 	archive_base = os.path.abspath(os.path.join(

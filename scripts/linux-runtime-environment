@@ -1,0 +1,6 @@
+# Sourced by the tool launchers after they locate the suite root. The loader's
+# library path is private to the tool, so host commands keep their own glibc.
+suite_loader=(
+    "$release_topdir_abs/lib/___LINUX_LOADER___"
+    --inhibit-cache --inhibit-rpath "" --library-path "$release_topdir_abs/lib"
+)

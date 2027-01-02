@@ -170,6 +170,17 @@ jobs:
         shell: bash
         run: python scripts/check-silicon-passes.py "_artifacts/${PACKAGE}-${SYSTEM}.${EXTENSION}"
 
+      - name: Verify the bundled Linux runtime on Ubuntu 24.04
+        if: matrix.includes_yosys && matrix.system == 'linux-x64'
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          suite=$(mktemp -d)
+          tar -xzf "_artifacts/${PACKAGE}-linux-x64.tgz" -C "$suite"
+          printf '%s\n' 'module smoke(input a, b, output y); assign y = a & b; endmodule' > "$suite/smoke.v"
+          docker run --rm -v "$suite:/suite:ro" ubuntu:24.04 /suite/bin/yosys -Q -T -p \
+            'read_verilog /suite/smoke.v; synth -top smoke; select -assert-count 1 t:$_AND_'
+
   publish:
     needs: validate
     runs-on: ubuntu-latest
